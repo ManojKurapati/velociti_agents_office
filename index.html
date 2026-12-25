@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Velociti AI office</title>
+<meta name="claude:search" content="An interactive 3D model of an office where every department is a room staffed by AI robot agents, with a central orchestrator hub, reception and lounge. Hover a department to see its agents, click to fly inside and read what each agent does, watch work pass between departments, or play a guided tour. Light isometric diorama style, like an architect's model of an AI-run company.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* layout: full-screen 3D stage; header top-left, controls top-right, department rail bottom, detail panel right */
+  color-scheme:light;
+  --bg:#e6ebf2; --bg-deep:#c3cedd; --ink:#18212d; --muted:#5d6978;
+  --card:#ffffff; --line:#d5dbe3; --accent:#2f5fe0;
+  --ok:#2a9d63; --wait:#d99613; --idle:#98a3b0;
+  --display:"Bricolage Grotesque","Avenir Next","Segoe UI",sans-serif;
+  --body:"Figtree","Segoe UI",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:radial-gradient(90% 75% at 52% 48%,#fbfcfe 0%,var(--bg) 52%,var(--bg-deep) 100%);color:var(--ink);font-family:var(--body);overflow:hidden;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#stage{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#stage.dragging{cursor:grabbing}
+#stage.pointing{cursor:pointer}
+#labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.tag{position:absolute;left:0;top:0;display:flex;align-items:center;gap:7px;padding:5px 11px 5px 8px;border-radius:999px;background:rgba(255,255,255,.92);border:1px solid var(--line);font-size:12.5px;font-weight:600;white-space:nowrap;box-shadow:0 2px 8px rgba(24,33,45,.08);transition:opacity .25s,box-shadow .25s,border-color .25s;will-change:transform}
+.tag i{width:9px;height:9px;border-radius:50%;background:var(--c)}
+.tag small{font-weight:500;color:var(--muted);font-size:11.5px}
+.tag.dim{opacity:.35}
+.tag.quiet{background:rgba(255,255,255,.7);border-color:transparent;box-shadow:none;font-weight:500;color:var(--muted);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;padding:4px 10px}
+.tag.quiet.dim{opacity:0}
+.tag.on{border-color:var(--c);box-shadow:0 4px 16px rgba(24,33,45,.16)}
+#nogl{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:24px;text-align:center;color:var(--muted)}
+</style>
+<canvas id="stage" aria-label="3D model of an office with eight departments and a central orchestrator"></canvas>
+<div id="labels" aria-hidden="true"></div>
+<p id="nogl">The 3D view could not start in this browser. The department list below still works.</p>
+
+<style>
+header{position:fixed;left:0;top:0;padding:22px 26px;max-width:min(440px,calc(100% - 200px));pointer-events:none}
+.brand{font-family:var(--display);font-weight:700;font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);margin:0 0 6px}
+h1{font-family:var(--display);font-weight:700;font-size:clamp(24px,3.2vw,36px);line-height:1.05;margin:0 0 8px;text-wrap:balance}
+header p.lede{margin:0;color:var(--muted);font-size:14.5px;line-height:1.45}
+header p.lede{transition:opacity .3s}
+body.inside header p.lede{opacity:0}
+h1,.brand{text-shadow:0 0 12px #f4f6f9,0 0 4px #f4f6f9}
+.controls{position:fixed;right:0;top:0;padding:22px 26px;display:flex;gap:8px;z-index:6}
+.btn{position:relative;overflow:hidden;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:9px 16px;font-weight:600;font-size:13.5px;box-shadow:0 2px 8px rgba(24,33,45,.06);transition:background .2s,border-color .2s}
+.btn:hover{border-color:#b9c2ce}
+.btn.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+.btn.primary:hover{background:#263243}
+.btn .bar{position:absolute;left:0;bottom:0;height:3px;width:0;background:var(--accent)}
+@media (max-width:640px){
+  header{padding:14px 16px;max-width:calc(100% - 32px)}
+  header p.lede{display:none}
+  .controls{top:auto;bottom:86px;right:0;padding:0 16px}
+}
+</style>
+<header>
+  <p class="brand">Velociti</p>
+  <h1>The AI office</h1>
+  <p class="lede">Eight departments, one orchestrator, 36 AI agents. Hover a room to meet its team, click to step inside.</p>
+</header>
+<div class="controls">
+  <button class="btn primary" id="tourBtn" type="button"><span id="tourTxt">Play tour</span><span class="bar" id="tourBar"></span></button>
+  <button class="btn" id="homeBtn" type="button">Overview</button>
+</div>
+
+<style>
+#tip{position:fixed;left:0;top:0;width:250px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 14px 11px;box-shadow:0 12px 32px rgba(24,33,45,.16);pointer-events:none;opacity:0;transform:translateY(4px);transition:opacity .16s,transform .16s;z-index:5}
+#tip.show{opacity:1;transform:none}
+#tip h3{font-family:var(--display);font-size:16px;margin:0 0 2px;display:flex;align-items:center;gap:8px}
+#tip h3 i{width:10px;height:10px;border-radius:3px;background:var(--c)}
+#tip p{margin:0 0 9px;color:var(--muted);font-size:12.5px;line-height:1.4}
+#tip ul{list-style:none;margin:0;padding:0;display:grid;gap:5px}
+#tip li{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500}
+.dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--idle)}
+.dot.working{background:var(--ok)}.dot.waiting{background:var(--wait)}
+#tip footer{margin-top:10px;padding-top:8px;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted)}
+</style>
+<div id="tip" role="status"></div>
+
+<style>
+#panel{position:fixed;right:18px;top:78px;bottom:96px;width:360px;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:0 18px 48px rgba(24,33,45,.16);display:flex;flex-direction:column;transform:translateX(calc(100% + 30px));transition:transform .45s cubic-bezier(.2,.8,.2,1);z-index:7;overflow:hidden}
+#panel.open{transform:none}
+.p-head{padding:18px 20px 14px;border-bottom:1px solid var(--line);border-top:4px solid var(--c)}
+.p-head .row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.p-head h2{font-family:var(--display);font-size:23px;line-height:1.1;margin:0 0 6px}
+.p-head p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.45}
+#closeBtn{flex:none;width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:17px;line-height:1}
+#closeBtn:hover{background:var(--bg)}
+.p-body{padding:14px 20px 18px;overflow-y:auto;display:grid;gap:10px;align-content:start}
+.p-body h4{margin:8px 0 0;font-size:11.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.agent{border:1px solid var(--line);border-radius:12px;padding:11px 13px;display:grid;gap:5px}
+.agent .top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.agent b{font-size:14.5px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:var(--muted);white-space:nowrap}
+.agent p{margin:0;font-size:13px;line-height:1.42;color:var(--ink)}
+.agent .now{color:var(--muted);font-size:12.5px}
+.agent .tools{display:flex;flex-wrap:wrap;gap:5px;margin-top:2px}
+.agent .tools span{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--bg);color:var(--muted)}
+.hand{display:flex;align-items:center;gap:9px;width:100%;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 11px;font-size:13px;line-height:1.35}
+.hand:hover{background:var(--bg)}
+.hand i{flex:none;width:9px;height:9px;border-radius:50%;background:var(--c)}
+.hand em{font-style:normal;color:var(--muted)}
+@media (max-width:640px){
+  #panel{left:8px;right:8px;top:auto;bottom:8px;width:auto;height:56%;transform:translateY(calc(100% + 20px))}
+}
+</style>
+<aside id="panel" aria-live="polite" aria-label="Department details">
+  <div class="p-head" id="pHead"></div>
+  <div class="p-body" id="pBody"></div>
+</aside>
+
+<style>
+#rail{position:fixed;left:0;right:0;bottom:0;padding:0 26px 18px;display:grid;gap:8px;pointer-events:none;z-index:4}
+#chips{display:flex;gap:7px;overflow-x:auto;padding:4px 2px;pointer-events:auto;scrollbar-width:none}
+#chips::-webkit-scrollbar{display:none}
+.chip{flex:none;display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:rgba(255,255,255,.9);border-radius:999px;padding:8px 14px 8px 11px;font-size:13px;font-weight:600;transition:border-color .2s,background .2s}
+.chip i{width:9px;height:9px;border-radius:50%;background:var(--c)}
+.chip:hover,.chip[aria-pressed="true"]{border-color:var(--c);background:#fff}
+.chip[aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--c)}
+#rail small{color:var(--muted);font-size:12px}
+@media (max-width:640px){#rail{padding:0 16px 12px}}
+</style>
+<nav id="rail" aria-label="Departments">
+  <div id="chips"></div>
+  <small>Illustrative agent roster. Drag to rotate, scroll or pinch to zoom.</small>
+</nav>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+"use strict";
+/* ---------- content (illustrative roster) ---------- */
+const DEPTS = [
+  {id:"sales", name:"Sales", color:"#3d6fe0", prop:"board",
+   blurb:"Finds, qualifies and closes new business so people spend their time in conversations that matter.",
+   agents:[
+    {n:"Lead Qualifier", s:"working", d:"Scores every inbound lead against your ideal customer profile and routes the best ones first.", t:["CRM","Web forms"], now:"Scoring 14 new inbound leads"},
+    {n:"Outreach Writer", s:"working", d:"Drafts personalised first-touch and follow-up emails for each prospect.", t:["Email","LinkedIn"], now:"Drafting follow-ups for 6 open deals"},
+    {n:"Proposal Builder", s:"waiting", d:"Turns discovery notes into a priced proposal ready for a person to approve.", t:["Docs","Pricing sheet"], now:"Waiting for approval on one proposal"},
+    {n:"CRM Keeper", s:"idle", d:"Logs calls, updates deal stages and flags deals that have gone quiet.", t:["CRM","Calendar"], now:"Next sync at the top of the hour"}]},
+  {id:"marketing", name:"Marketing", color:"#d9548f", prop:"board",
+   blurb:"Plans, produces and measures campaigns across every channel, and passes warm leads to Sales.",
+   agents:[
+    {n:"Content Strategist", s:"working", d:"Builds the monthly content calendar from search demand and sales questions.", t:["Docs","Search data"], now:"Planning next month's calendar"},
+    {n:"Social Scheduler", s:"working", d:"Adapts each piece for every network and schedules it at the best time.", t:["Social tools"], now:"Queuing 9 posts for the week"},
+    {n:"SEO Analyst", s:"idle", d:"Tracks rankings, finds keyword gaps and briefs fixes page by page.", t:["Search console","Site crawl"], now:"Weekly crawl runs tonight"},
+    {n:"Campaign Reporter", s:"working", d:"Pulls spend and results into one plain-language weekly report.", t:["Ads","Analytics"], now:"Compiling this week's report"}]},
+  {id:"support", name:"Customer Support", color:"#159a8f", prop:"shelves",
+   blurb:"Answers customers around the clock and turns what they say into fixes and insight.",
+   agents:[
+    {n:"Ticket Triage", s:"working", d:"Reads every new ticket, tags urgency and topic, and sends it to the right queue.", t:["Helpdesk","Chat"], now:"Sorting 23 new tickets"},
+    {n:"Resolution Agent", s:"working", d:"Solves common requests end to end and hands complex ones to a person with full context.", t:["Helpdesk","Order system"], now:"Resolving 5 delivery questions"},
+    {n:"Knowledge Curator", s:"idle", d:"Spots repeated questions and drafts or updates help articles to match.", t:["Help centre"], now:"Two article drafts ready"},
+    {n:"Feedback Analyst", s:"working", d:"Groups customer comments into themes and shares them with Marketing and product teams.", t:["Surveys","Helpdesk"], now:"Summarising this week's themes"}]},
+  {id:"operations", name:"Operations", color:"#dd8427", prop:"shelves",
+   blurb:"Keeps orders, stock and suppliers moving, and warns people before a delay becomes a problem.",
+   agents:[
+    {n:"Order Tracker", s:"working", d:"Follows every order from confirmation to delivery and flags anything running late.", t:["ERP","Couriers"], now:"Watching 41 open orders"},
+    {n:"Inventory Planner", s:"working", d:"Forecasts demand and proposes reorder quantities before stock runs low.", t:["ERP","Sales data"], now:"Reorder plan for 12 items"},
+    {n:"Vendor Coordinator", s:"waiting", d:"Requests quotes, compares suppliers and chases confirmations.", t:["Email","Supplier portal"], now:"Waiting on two supplier quotes"},
+    {n:"Process Monitor", s:"idle", d:"Watches daily workflows for bottlenecks and reports where time is lost.", t:["Workflow logs"], now:"Daily summary sent at 9:00"}]},
+  {id:"finance", name:"Finance", color:"#3b9a58", prop:"shelves",
+   blurb:"Handles invoices, expenses and forecasts with a clear audit trail for every number.",
+   agents:[
+    {n:"Invoice Processor", s:"working", d:"Reads incoming invoices, matches them to purchase orders and prepares them for payment.", t:["Accounting","Email"], now:"Matching 18 invoices"},
+    {n:"Expense Auditor", s:"working", d:"Checks each claim against policy and flags anything unusual for review.", t:["Expense tool"], now:"Reviewing this month's claims"},
+    {n:"Cash-flow Forecaster", s:"idle", d:"Projects cash position for the next 13 weeks from receivables and payables.", t:["Accounting","Bank feeds"], now:"Forecast refreshed this morning"},
+    {n:"Collections Follow-up", s:"waiting", d:"Sends polite, timely reminders on overdue invoices and logs every reply.", t:["Email","Accounting"], now:"Waiting for sign-off on 3 reminders"}]},
+  {id:"legal", name:"Legal & Compliance", color:"#7a5fd0", prop:"shelves",
+   blurb:"Reviews contracts in minutes, keeps renewals on schedule and checks work against the rules.",
+   agents:[
+    {n:"Contract Reviewer", s:"working", d:"Compares each contract to your standard terms and highlights risky clauses.", t:["Docs","Clause library"], now:"Reviewing a services agreement"},
+    {n:"Clause Drafter", s:"idle", d:"Suggests approved fallback wording when the other side pushes back.", t:["Clause library"], now:"Ready for the next redline"},
+    {n:"Compliance Checker", s:"working", d:"Checks policies and campaigns against the regulations that apply in each market.", t:["Policy library"], now:"Checking a new data policy"},
+    {n:"Renewal Tracker", s:"working", d:"Watches every contract date and warns owners well before notice periods.", t:["Contract register","Calendar"], now:"4 renewals due in 60 days"}]},
+  {id:"hr", name:"People & HR", color:"#d6524c", prop:"board",
+   blurb:"Speeds up hiring and onboarding, and gives every employee quick, consistent answers.",
+   agents:[
+    {n:"Resume Screener", s:"working", d:"Shortlists applicants against the role's must-haves and explains each decision.", t:["Applicant tracker"], now:"Screening 37 applications"},
+    {n:"Interview Scheduler", s:"working", d:"Finds times that suit candidates and interviewers and sends the invitations.", t:["Calendar","Email"], now:"Booking 5 interviews"},
+    {n:"Onboarding Guide", s:"idle", d:"Walks each new hire through paperwork, tools and first-week tasks.", t:["HR system","Chat"], now:"Next starter joins Monday"},
+    {n:"Policy Helpdesk", s:"working", d:"Answers leave, benefits and policy questions straight from the handbook.", t:["Handbook","Chat"], now:"Answering 3 leave questions"}]},
+  {id:"it", name:"IT & Security", color:"#4a6181", prop:"racks",
+   blurb:"Keeps systems running and access tight, and fixes routine issues before anyone files a ticket.",
+   agents:[
+    {n:"Helpdesk Agent", s:"working", d:"Resolves password, device and software requests in chat within minutes.", t:["Chat","Device manager"], now:"Handling 7 requests"},
+    {n:"Access Manager", s:"waiting", d:"Grants and removes system access as people join, move and leave.", t:["Identity directory"], now:"Waiting for a manager's approval"},
+    {n:"Threat Watcher", s:"working", d:"Monitors sign-ins and alerts around the clock and escalates real threats.", t:["Security logs"], now:"Monitoring, no open alerts"},
+    {n:"Patch Scheduler", s:"idle", d:"Plans updates for quiet hours and confirms every device is current.", t:["Device manager"], now:"Next patch window is Sunday"}]}
+];
+const FLOWS = [
+  ["marketing","sales","Qualified leads"],
+  ["sales","legal","Contracts for review"],
+  ["sales","finance","Signed deals to invoice"],
+  ["finance","operations","Approved purchase orders"],
+  ["operations","support","Order and delivery status"],
+  ["support","marketing","Customer feedback themes"],
+  ["hr","it","New-hire accounts and access"],
+  ["it","operations","System health alerts"]
+];
+const HUB = {id:"hub", name:"Orchestrator", color:"#1d2a3d", hub:true,
+  blurb:"The control desk at the centre of the office. It takes every request, sends it to the right department and keeps people in charge of the decisions that need them.",
+  agents:[
+   {n:"Orchestrator", s:"working", d:"Breaks each goal into tasks and assigns them to the right department's agents.", t:["Task queue","All departments"], now:"Coordinating 8 live handoffs"},
+   {n:"Router", s:"working", d:"Carries finished work from one department to the next with full context attached.", t:["Shared workspace"], now:"Passing leads from Marketing to Sales"},
+   {n:"Approval Desk", s:"waiting", d:"Collects the decisions that need a person and sends one clear request to the right approver.", t:["Chat","Email"], now:"4 approvals waiting for people"},
+   {n:"Audit Keeper", s:"working", d:"Records what every agent did and why, so any result can be traced.", t:["Activity log"], now:"Logging today's activity"}]};
+const ALL = [HUB].concat(DEPTS);
+const STATUS = {working:"Working", waiting:"Needs approval", idle:"On standby"};
+const byId = Object.fromEntries(ALL.map(d=>[d.id,d]));
+const $ = id => document.getElementById(id);
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ---------- state ---------- */
+let hovered = null, selected = null;
+const tour = {on:false, i:-1, t0:0, timer:0, dur:6500};
+
+/* ---------- DOM: chips, panel, tooltip ---------- */
+const chips = $("chips"), tip = $("tip"), panel = $("panel");
+ALL.forEach(d=>{
+  const b = document.createElement("button");
+  b.className="chip"; b.type="button"; b.style.setProperty("--c",d.color);
+  b.setAttribute("aria-pressed","false"); b.dataset.id=d.id;
+  b.innerHTML = "<i></i>"+d.name;
+  b.addEventListener("mouseenter",()=>{hovered=d.id});
+  b.addEventListener("mouseleave",()=>{hovered=null});
+  b.addEventListener("focus",()=>{hovered=d.id});
+  b.addEventListener("blur",()=>{hovered=null});
+  b.addEventListener("click",()=>select(selected===d.id?null:d.id));
+  chips.appendChild(b);
+});
+function tipHTML(d){
+  return '<h3><i></i>'+d.name+'</h3><p>'+(d.hub?'4 AI agents coordinate every department':d.agents.length+' AI agents work here')+'</p><ul>'+
+    d.agents.map(a=>'<li><span class="dot '+a.s+'"></span>'+a.n+'</li>').join("")+
+    '</ul><footer>Click to step inside</footer>';
+}
+function panelFill(d){
+  panel.style.setProperty("--c",d.color);
+  $("pHead").innerHTML = '<div class="row"><h2>'+d.name+'</h2><button id="closeBtn" type="button" aria-label="Close and return to overview">&times;</button></div><p>'+d.blurb+'</p>';
+  const out = FLOWS.filter(f=>f[0]===d.id), inn = FLOWS.filter(f=>f[1]===d.id);
+  let h = '<h4>'+(d.hub?'Agents at the control desk':'Agents in this room')+'</h4>'+d.agents.map(a=>
+    '<div class="agent"><div class="top"><b>'+a.n+'</b><span class="pill"><span class="dot '+a.s+'"></span>'+STATUS[a.s]+'</span></div>'+
+    '<p>'+a.d+'</p><p class="now">Right now: '+a.now+'</p><div class="tools">'+a.t.map(t=>'<span>'+t+'</span>').join("")+'</div></div>').join("");
+  const hand = (f,other,verb)=>'<button class="hand" type="button" data-go="'+other+'" style="--c:'+byId[other].color+'"><i></i><span>'+f[2]+' <em>'+verb+' '+byId[other].name+'</em></span></button>';
+  if(d.hub) h += '<h4>Routing right now</h4>'+FLOWS.map(f=>'<button class="hand" type="button" data-go="'+f[1]+'" style="--c:'+byId[f[0]].color+'"><i></i><span>'+f[2]+' <em>'+byId[f[0]].name+' to '+byId[f[1]].name+'</em></span></button>').join("");
+  if(out.length) h += '<h4>Hands work to</h4>'+out.map(f=>hand(f,f[1],"to")).join("");
+  if(inn.length) h += '<h4>Receives work from</h4>'+inn.map(f=>hand(f,f[0],"from")).join("");
+  $("pBody").innerHTML = h; $("pBody").scrollTop = 0;
+  $("closeBtn").onclick = ()=>select(null);
+}
+$("pBody").addEventListener("click",e=>{const b=e.target.closest("[data-go]"); if(b) select(b.dataset.go)});
+
+function select(id, fromTour){
+  if(!fromTour) stopTour();
+  selected = id;
+  chips.querySelectorAll(".chip").forEach(c=>c.setAttribute("aria-pressed", String(c.dataset.id===id)));
+  document.body.classList.toggle("inside",!!id);
+  if(id){ panelFill(byId[id]); panel.classList.add("open"); }
+  else panel.classList.remove("open");
+  if(window.onSelect) window.onSelect(id);
+}
+function startTour(){ tour.on=true; tour.i=-1; $("tourTxt").textContent="Stop tour"; nextStop(); }
+function nextStop(){
+  tour.i++;
+  if(tour.i>=ALL.length){ stopTour(); select(null,true); return; }
+  select(ALL[tour.i].id,true); tour.t0=performance.now();
+  tour.timer=setTimeout(nextStop,tour.dur);
+}
+function stopTour(){ if(!tour.on) return; tour.on=false; clearTimeout(tour.timer); $("tourTxt").textContent="Play tour"; $("tourBar").style.width="0"; }
+$("tourBtn").onclick = ()=>{ if(tour.on){stopTour();} else startTour(); };
+$("homeBtn").onclick = ()=>{ select(null); if(window.resetView) window.resetView(); };
+addEventListener("keydown",e=>{ if(e.key==="Escape") select(null); });
+
+/* ---------- 3D scene ---------- */
+(function(){
+  const canvas = $("stage");
+  let renderer;
+  try{ renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:true}); }
+  catch(err){ $("nogl").style.display="flex"; return; }
+  renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const scene = new THREE.Scene(), extras = [];
+  const camera = new THREE.OrthographicCamera(-1,1,1,-1,0.1,400);
+  const col = h => new THREE.Color(h).convertSRGBToLinear();
+  const std = (h,o)=>new THREE.MeshStandardMaterial(Object.assign({color:col(h),roughness:.9,metalness:0},o||{}));
+  const basic = (h,o)=>new THREE.MeshBasicMaterial(Object.assign({color:col(h)},o||{}));
+  const geo = {};
+  const G = (k,make)=>geo[k]||(geo[k]=make());
+  const add = (g,mat,x,y,z,parent,shadow)=>{ const m=new THREE.Mesh(g,mat); m.position.set(x,y,z);
+    if(shadow!==false) m.castShadow=true; m.receiveShadow=true; parent.add(m); return m; };
+  const box = (w,h,d,mat,x,y,z,parent,shadow)=>add(G("b"+w+"_"+h+"_"+d,()=>new THREE.BoxGeometry(w,h,d)),mat,x,y,z,parent,shadow);
+  const cyl = (rt,rb,h,mat,x,y,z,parent,shadow,seg)=>add(G("c"+rt+"_"+rb+"_"+h,()=>new THREE.CylinderGeometry(rt,rb,h,seg||20)),mat,x,y,z,parent,shadow);
+  const ball = (r,mat,x,y,z,parent,shadow)=>add(G("s"+r,()=>new THREE.SphereGeometry(r,20,16)),mat,x,y,z,parent,shadow);
+  function tex(w,h,draw,rx,ry){
+    const c=document.createElement("canvas"); c.width=w; c.height=h; draw(c.getContext("2d"),w,h);
+    const t=new THREE.CanvasTexture(c); t.encoding=THREE.sRGBEncoding; t.anisotropy=8;
+    if(rx){ t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(rx,ry); } return t;
+  }
+  let seed=7; const rnd=()=>{ seed=(seed*16807)%2147483647; return seed/2147483647; };
+
+  /* lights */
+  scene.add(new THREE.HemisphereLight(0xffffff,0xaebbd0,.66));
+  const sun = new THREE.DirectionalLight(0xffedd6,.98);
+  sun.position.set(-24,44,18); sun.castShadow=true;
+  sun.shadow.mapSize.set(2048,2048); sun.shadow.bias=-0.0006; sun.shadow.radius=4;
+  Object.assign(sun.shadow.camera,{left:-36,right:36,top:30,bottom:-30,near:1,far:130});
+  scene.add(sun);
+
+  const RW=10, RD=8, GAP=.6, CORR=8, WH=1.25, WT=.18;
+  const W = 4*RW+3*GAP+1.6, D = 2*RD+CORR+1.6;
+
+  /* textures */
+  const plankTex = tex(512,512,(c,w,h)=>{
+    for(let r=0;r<8;r++){ let x=-rnd()*160;
+      while(x<w){ const len=150+rnd()*130; c.fillStyle="hsl("+(26+rnd()*6)+","+(36+rnd()*8)+"%,"+(60+rnd()*8)+"%)"; c.fillRect(x,r*64,len,64);
+        c.fillStyle="rgba(90,60,30,.22)"; c.fillRect(x,r*64,2,64); x+=len; }
+      c.fillStyle="rgba(90,60,30,.25)"; c.fillRect(0,r*64,w,2); }
+  }, W/7, CORR/7);
+  const carpetTex = tex(256,256,(c,w,h)=>{ c.fillStyle="#fff"; c.fillRect(0,0,w,h);
+    for(let i=0;i<5200;i++){ c.fillStyle="rgba(40,50,70,"+(rnd()*.16)+")"; c.fillRect(rnd()*w,rnd()*h,2,2); } }, 5,4);
+  const screenTex = hex => tex(160,96,(c,w,h)=>{
+    c.fillStyle="#f6f8fb"; c.fillRect(0,0,w,h); c.fillStyle=hex; c.fillRect(0,0,w,16);
+    c.fillStyle="#cdd4de"; for(let i=0;i<4;i++) c.fillRect(10,28+i*14,50+((i*37)%30),6);
+    c.fillStyle=hex; [30,48,38,60,52].forEach((v,i)=>c.fillRect(92+i*12,86-v,8,v)); });
+  const logoTex = tex(1024,256,(c,w,h)=>{ c.fillStyle="#152033"; c.fillRect(0,0,w,h);
+    c.fillStyle="#ffffff"; c.font="700 120px 'Bricolage Grotesque','Avenir Next','Segoe UI',sans-serif"; c.textAlign="center"; c.textBaseline="middle";
+    const s="VELOCITI"; let x=w/2-(s.length-1)*55; for(const ch of s){ c.fillText(ch,x,h/2+6); x+=110; }
+    c.fillStyle="#5b8cff"; c.fillRect(w/2-60,h-44,120,8); });
+
+  const glowTex = tex(128,128,(c,w,h)=>{ const g=c.createRadialGradient(64,64,0,64,64,64); g.addColorStop(0,'rgba(255,255,255,1)'); g.addColorStop(.35,'rgba(255,255,255,.45)'); g.addColorStop(1,'rgba(255,255,255,0)'); c.fillStyle=g; c.fillRect(0,0,w,h); });
+  /* shared materials */
+  const M = {
+    wood:std("#cda26c",{roughness:.6}), woodDark:std("#a87748",{roughness:.6}), leg:std("#eef0f3"), dark:std("#2b3544",{roughness:.6}), chair:std("#3d4959"),
+    pot:std("#e7e2d8"), leaf:std("#2f8a55",{flatShading:true}), leaf2:std("#54b274",{flatShading:true}),
+    shell:std("#f5f7fa",{roughness:.45}), visor:std("#1c2533",{roughness:.3}), eye:basic("#9fe6ff"),
+    white:std("#f4f2ee"), paper:std("#ffffff"), fabric:std("#3f6f8f"), fabric2:std("#e0a23a"), rug:std("#2f4a66"),
+    slab:std("#1f2a3c",{roughness:.6}), tile:std("#dfe3ea"), cardboard:std("#cfa877")
+  };
+  const plant = (x,z,parent,s)=>{
+    s=s||1; const g=new THREE.Group(); g.position.set(x,.1,z); g.scale.setScalar(s);
+    cyl(.26,.19,.42,M.pot,0,.21,0,g);
+    const ico=(r,m,px,py,pz)=>add(G("i"+r,()=>new THREE.IcosahedronGeometry(r,0)),m,px,py,pz,g);
+    ico(.46,M.leaf,0,.84,0); ico(.32,M.leaf2,.2,1.2,.08); ico(.26,M.leaf,-.18,1.12,-.12);
+    parent.add(g); };
+
+  /* a seated or standing robot agent; eyes face +z */
+  function robot(bodyMat,status,standing){
+    const g=new THREE.Group(); g.scale.setScalar(1.14);
+    if(standing) cyl(.15,.19,.55,M.dark,0,.275,0,g);
+    cyl(.2,.26,.5,bodyMat,0,.78,0,g); ball(.2,bodyMat,0,1.02,0,g);
+    const hg=new THREE.Group(); hg.position.y=1.34; g.add(hg);
+    const head=ball(.24,M.shell,0,0,0,hg); head.scale.set(1,.9,1);
+    add(G("visor",()=>new THREE.CylinderGeometry(.243,.243,.12,28,1,true)),M.visor,0,.02,0,hg,false);
+    ball(.034,M.eye,.085,.02,.232,hg,false); ball(.034,M.eye,-.085,.02,.232,hg,false);
+    cyl(.012,.012,.16,M.dark,0,.29,0,hg,false);
+    const sm=basic(status==="working"?"#35c27a":status==="waiting"?"#f2ad26":"#aab4c0",{transparent:true});
+    const dot=ball(.065,sm,0,.4,0,hg,false);
+    return {g,hg,dot,sm,s:status};
+  }
+  function chair(x,z,parent){
+    box(.56,.08,.56,M.chair,x,.5,z,parent); box(.56,.44,.08,M.chair,x,.76,z-.27,parent);
+    cyl(.04,.04,.42,M.dark,x,.29,z,parent,false); cyl(.28,.3,.05,M.dark,x,.12,z,parent,false);
+  }
+
+  /* building shell: slab, corridor, dollhouse exterior walls with windows */
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(240,240), new THREE.ShadowMaterial({opacity:.24}));
+  ground.rotation.x=-Math.PI/2; ground.position.y=-.8; ground.receiveShadow=true; scene.add(ground);
+  box(W+.6,.8,D+.6,M.slab,0,-.4,0,scene);
+  box(W,.06,D,M.tile,0,.03,0,scene,false);
+  box(W+.66,.07,D+.66,basic('#5b8cff'),0,-.42,0,scene,false);
+  box(W-.5,.04,CORR-.3,std("#ffffff",{map:plankTex,roughness:.7}),0,.08,0,scene,false);
+
+  const shells=[];
+  function shellWall(len,x,z,rot,nx,nz){
+    const g=new THREE.Group(); g.position.set(x,.06,z); g.rotation.y=rot; scene.add(g);
+    const sm=std("#f7f8fa",{transparent:true}), gm=new THREE.MeshStandardMaterial({color:col("#bfd8ee"),transparent:true,opacity:.26,roughness:.15,depthWrite:false});
+    const fm=std("#3a4656",{transparent:true});
+    box(len,.7,.24,sm,0,.35,0,g,false); box(len,.34,.24,sm,0,2.53,0,g,false);
+    const n=Math.round(len/3.3), step=len/n;
+    for(let i=0;i<=n;i++) box(.2,1.66,.22,sm,-len/2+i*step+(i===0?.1:i===n?-.1:0),1.53,0,g,false);
+    for(let i=0;i<n;i++) box(.05,1.66,.07,fm,-len/2+(i+.5)*step,1.53,0,g,false);
+    const gl=box(len,1.66,.05,gm,0,1.53,0,g,false); gl.receiveShadow=false;
+    shells.push({g,sm,gm,fm,nx,nz,op:1});
+  }
+  shellWall(W,0,-(D/2-.12),0,0,-1); shellWall(W,0,(D/2-.12),0,0,1);
+  shellWall(D,-(W/2-.12),0,Math.PI/2,-1,0); shellWall(D,(W/2-.12),0,Math.PI/2,1,0);
+
+  /* reception (west end) and lounge (east end) */
+  (function(){
+    const rx=-(W/2-.45);
+    box(.14,1.75,5,std("#152033"),rx,1.2,0,scene);
+    const lp=new THREE.Mesh(new THREE.PlaneGeometry(4.6,1.15),new THREE.MeshBasicMaterial({map:logoTex})); lp.position.set(rx+.08,1.25,0); lp.rotation.y=Math.PI/2; scene.add(lp);
+    box(.85,1,3.6,M.white,-18.4,.6,0,scene); box(1.05,.07,3.8,M.wood,-18.4,1.13,0,scene);
+    box(.06,.5,3.6,basic("#5b8cff"),-17.96,.45,0,scene,false);
+    cyl(.2,.22,.5,M.dark,-19.4,.35,0,scene);
+    const rec=robot(std("#5b6b82",{roughness:.6}),"working"); rec.g.position.set(-19.4,.1,0); rec.g.rotation.y=Math.PI/2; scene.add(rec.g); extras.push(rec);
+    [-2.5,2.5].forEach(z=>{ box(.95,.42,.95,M.fabric,-15,.31,z,scene); box(.95,.5,.2,M.fabric,-15,.72,z+(z<0?-.38:.38),scene); });
+    cyl(.42,.42,.4,M.woodDark,-15,.3,0,scene);
+    plant(-20.3,-3,scene,1.15); plant(-20.3,3,scene,1.15);
+    // lounge
+    cyl(2.5,2.5,.03,M.rug,17,.115,0,scene,false,40);
+    box(3.2,.42,1,M.fabric,17,.33,-2.55,scene); box(3.2,.6,.24,M.fabric,17,.76,-2.95,scene);
+    box(.24,.62,1,M.fabric,15.3,.43,-2.55,scene); box(.24,.62,1,M.fabric,18.7,.43,-2.55,scene);
+    box(.6,.16,.5,M.fabric2,16.2,.62,-2.5,scene); box(.6,.16,.5,M.fabric2,17.9,.62,-2.5,scene);
+    [16,18].forEach(x=>{ box(.95,.42,.95,M.fabric2,x,.33,2.5,scene); box(.95,.5,.2,M.fabric2,x,.74,2.9,scene); });
+    cyl(.75,.75,.07,M.wood,17,.52,0,scene,true,32); cyl(.08,.3,.42,M.dark,17,.3,0,scene,false);
+    cyl(.07,.06,.12,M.white,17.25,.62,.15,scene,false); box(.4,.03,.28,M.paper,16.75,.57,-.1,scene,false);
+    box(.85,1,4.4,M.white,20.5,.6,0,scene); box(.95,.07,4.5,M.wood,20.5,1.13,0,scene);
+    box(.5,.6,.55,M.dark,20.5,1.46,-1.2,scene); box(.2,.08,.2,basic("#ff8a4c"),20.24,1.52,-1.2,scene,false);
+    [0,.25,.5].forEach(o=>cyl(.07,.06,.12,M.white,20.4,1.23,.4+o,scene,false));
+    plant(20.2,3.1,scene,1.2); plant(13.6,-3.3,scene,.95);
+    [-10.6,10.6].forEach(x=>{ plant(x,3.45,scene,.9); plant(x,-3.45,scene,.9); });
+  })();
+
+  /* departments */
+  const ents = {}, hits = [];
+  const grey = col("#dfe3e9");
+  const mkTag=(d,quiet)=>{ const t=document.createElement("div"); t.className="tag"+(quiet?" quiet":""); t.style.setProperty("--c",d.color);
+    t.innerHTML=quiet?d.name:"<i></i>"+d.name+" <small>"+d.agents.length+" agents</small>"; $("labels").appendChild(t); return t; };
+  DEPTS.forEach((d,i)=>{
+    const c=i%4, r=Math.floor(i/4), sign = r===0?-1:1;
+    const cx=(c-1.5)*(RW+GAP), cz=sign*(CORR/2+RD/2);
+    const g=new THREE.Group(); g.position.set(cx,0,cz); scene.add(g);
+    const dc=col(d.color);
+    const floorBase=col("#ffffff").lerp(dc,.34), floorHot=col("#ffffff").lerp(dc,.56);
+    const accBase=col("#ffffff").lerp(dc,.86), accMat=std("#fff",{roughness:.75});
+    const wallBase=col("#f4f2ee"), wallHot=col("#ffffff").lerp(dc,.3);
+    const floorMat=std("#fff",{map:carpetTex,roughness:1}), wallMat=std("#fff");
+    const ringMat=new THREE.MeshBasicMaterial({color:dc,transparent:true,opacity:0});
+    const glassMat=new THREE.MeshStandardMaterial({color:col("#ffffff").lerp(dc,.5),transparent:true,opacity:.24,roughness:.15,depthWrite:false});
+    box(RW+.42,.05,RD+.42,ringMat,0,.075,0,g,false);
+    box(RW,.08,RD,floorMat,0,.1,0,g,false);
+    const zo=sign*(RD/2-WT/2), zi=-zo;
+    box(RW,WH+.25,WT,accMat,0,(WH+.25)/2+.14,zo,g);
+    [-1,1].forEach(s=>box(.12,WH+.02,RD-.2,M.dark,s*(RW/2-WT/2),WH+.15,0,g,false).scale.set(1,.03,1));
+    box(WT,WH,RD,wallMat,-(RW/2-WT/2),WH/2+.14,0,g);
+    box(WT,WH,RD,wallMat,(RW/2-WT/2),WH/2+.14,0,g);
+    // glazed corridor front with framed doorway
+    const gw=(RW-2.4)/2, GH=1.7;
+    [-1,1].forEach(s=>{ const m=box(gw,GH,.06,glassMat,s*(1.2+gw/2),GH/2+.14,zi,g,false); m.receiveShadow=false;
+      box(gw,.07,.12,M.dark,s*(1.2+gw/2),GH+.17,zi,g,false); box(.09,GH,.12,M.dark,s*1.2,GH/2+.14,zi,g,false); });
+    box(2.4,.07,.12,M.dark,0,GH+.17,zi,g,false);
+    box(1.5,.26,.03,basic(d.color),-(1.2+gw/2),1.25,zi-sign*-.05,g,false);
+
+    box(6.6,.03,6.2,std('#fff',{color:col('#ffffff').lerp(dc,.72),roughness:1}),.75,.155,.1,g,false);
+    const agents=[], bodyMat=std(d.color,{roughness:.55}), stex=screenTex(d.color);
+    const scrMat=new THREE.MeshBasicMaterial({map:stex}), lidMat=std("#d9dee6",{roughness:.4});
+    d.agents.forEach((a,k)=>{
+      const dx = (k%2===0)? -1.2 : 2.7, dz = (k<2)? -1.6 : 1.9;
+      box(2.3,.08,1.1,M.wood,dx,.86,dz,g);
+      box(.07,.76,1,M.leg,dx-1.08,.48,dz,g); box(.07,.76,1,M.leg,dx+1.08,.48,dz,g); box(2.1,.4,.04,M.leg,dx,.62,dz+.5,g,false);
+      // laptop
+      box(.52,.025,.36,lidMat,dx,.915,dz-.02,g,false);
+      const lid=new THREE.Group(); lid.position.set(dx,.93,dz+.16); lid.rotation.x=.3; g.add(lid);
+      box(.52,.36,.02,lidMat,0,.18,0,lid); box(.47,.31,.006,scrMat,0,.18,-.012,lid,false); box(.07,.07,.006,basic(d.color),0,.2,.012,lid,false);
+      // desk life
+      if(k%2===0) cyl(.06,.05,.11,std(d.color),dx+.75,.955,dz-.2,g,false); else cyl(.06,.05,.11,M.white,dx-.8,.955,dz+.1,g,false);
+      if(k!==1) box(.34,.05,.26,M.paper,dx-.72+(k%2)*1.4,.925,dz+.2,g,false);
+      if(k===1||k===2){ cyl(.11,.13,.03,M.dark,dx+.9,.915,dz+.3,g,false); cyl(.015,.015,.42,M.dark,dx+.9,1.12,dz+.3,g,false); cyl(.05,.12,.12,std(d.color),dx+.9,1.36,dz+.3,g,false); }
+      chair(dx,dz-.88,g);
+      const rb=robot(bodyMat,a.s); rb.g.position.set(dx,.02,dz-.88); g.add(rb.g); rb.ph=i*1.7+k*2.1; agents.push(rb);
+    });
+    plant(-(RW/2-.75), sign*(RD/2-.75), g, .95);
+    // filing cabinet + bin
+    box(.55,1.05,.9,std("#e3e7ec"),RW/2-.48,.66,sign*2.9,g); [.4,.72,1.04].forEach(y=>box(.02,.04,.36,M.dark,RW/2-.77,y,sign*2.9,g,false));
+    cyl(.16,.13,.32,M.dark,RW/2-.5,.3,sign*1.9,g,false);
+    const px=-(RW/2-.5), pz=-sign*.5;
+    if(d.prop==="board"){ // wall display showing the team's dashboard
+      box(.1,1,2.1,M.dark,px-.1,1.12,pz,g);
+      const p=new THREE.Mesh(new THREE.PlaneGeometry(1.94,.88),scrMat); p.position.set(px-.04,1.12,pz); p.rotation.y=Math.PI/2; g.add(p);
+      box(.5,.5,1.3,M.white,px+.05,.39,pz,g);
+    }else if(d.prop==="racks"){
+      [-1.3,0,1.3].forEach(o=>{ box(.8,1.9,.95,M.dark,px+.15,1.09,pz+o,g);
+        [0,.4,.8].forEach(y=>box(.02,.06,.6,basic("#5fe0a0"),px+.56,.6+y,pz+o,g,false)); });
+    }else{
+      box(.55,1.6,3.2,M.white,px+.05,.94,pz,g);
+      [.5,.95,1.4].forEach((y,n)=>{ for(let b=0;b<9;b++) box(.3,.3,.2,std(b%3===n?d.color:(b%2?"#c5ccd6":"#e7dcc6")),px+.2,y,pz-1.2+b*.3,g,false); });
+    }
+    const hit=new THREE.Mesh(new THREE.BoxGeometry(RW+GAP,2.3,RD), new THREE.MeshBasicMaterial({visible:false}));
+    hit.position.set(cx,1.15,cz); hit.userData.id=d.id; scene.add(hit); hits.push(hit);
+    ents[d.id]={d,center:new THREE.Vector3(cx,0,cz),anchor:new THREE.Vector3(cx,3.1,cz),floorMat,wallMat,ringMat,
+      floorBase,floorHot,wallBase,wallHot,accBase,accMat,agents,glow:0,dim:0,tag:mkTag(d)};
+  });
+
+  /* central orchestrator hub */
+  const hub = (function(){
+    const g=new THREE.Group(); g.scale.setScalar(1.22); scene.add(g);
+    const glow="#4da3ff", ink=std("#172235",{roughness:.5});
+    cyl(2.75,2.9,.18,ink,0,.19,0,g,true,56);
+    const ringMat=basic(glow,{transparent:true,opacity:.6});
+    const ring=new THREE.Mesh(new THREE.TorusGeometry(2.8,.05,10,72),ringMat); ring.rotation.x=Math.PI/2; ring.position.y=.3; g.add(ring);
+    const front=new THREE.Mesh(new THREE.CylinderGeometry(1.95,1.95,.86,56,1,true),std("#f7f8fa",{side:THREE.DoubleSide})); front.position.y=.71; front.castShadow=true; g.add(front);
+    const top=new THREE.Mesh(new THREE.RingGeometry(1.5,2.05,56),std("#dcc29c",{side:THREE.DoubleSide})); top.rotation.x=-Math.PI/2; top.position.y=1.15; top.receiveShadow=true; g.add(top);
+    const band=new THREE.Mesh(new THREE.CylinderGeometry(1.965,1.965,.07,56,1,true),ringMat); band.position.y=.5; g.add(band);
+    const agents=[], bodyMat=std("#24344d",{roughness:.5});
+    HUB.agents.forEach((a,k)=>{ const ang=Math.PI/4+k*Math.PI/2, x=Math.sin(ang)*1.05, z=Math.cos(ang)*1.05;
+      cyl(.2,.22,.42,M.dark,x,.49,z,g);
+      const rb=robot(bodyMat,a.s); rb.g.position.set(x,.2,z); rb.g.rotation.y=ang; rb.base=ang; rb.ph=k*1.9; g.add(rb.g); agents.push(rb); });
+    // light core with orbiting rings
+    const beamMat=basic(glow,{transparent:true,opacity:.3,depthWrite:false});
+    cyl(.16,.24,3.3,beamMat,0,2,0,g,false);
+    cyl(.34,.4,.3,ink,0,.43,0,g);
+    const rings=[[.8,2.5],[1.15,3],[.66,3.5]].map(([r,y],n)=>{ const m=new THREE.Mesh(new THREE.TorusGeometry(r,.04,8,64),basic(glow,{transparent:true,opacity:.85})); m.position.y=y; m.rotation.x=Math.PI/2; g.add(m); return m; });
+    const gem=new THREE.Mesh(new THREE.IcosahedronGeometry(.62,0),new THREE.MeshBasicMaterial({color:col('#1f6fe0'),wireframe:true})); gem.position.y=4.15; g.add(gem);
+    const core=new THREE.Mesh(new THREE.IcosahedronGeometry(.3,1),basic("#ffffff")); core.position.y=4.15; g.add(core);
+    const halo=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:col(glow),transparent:true,opacity:.75,depthWrite:false})); halo.position.y=4.15; halo.scale.setScalar(4.2); g.add(halo);
+    const pool=new THREE.Mesh(new THREE.CircleGeometry(5.2,48),new THREE.MeshBasicMaterial({map:glowTex,color:col(glow),transparent:true,opacity:.5,depthWrite:false})); pool.rotation.x=-Math.PI/2; pool.position.y=.1; g.add(pool);
+    const pl=new THREE.PointLight(0x4da3ff,1.2,15,2); pl.position.y=2.6; g.add(pl);
+    const hit=new THREE.Mesh(new THREE.CylinderGeometry(2.9,2.9,4.4,16), new THREE.MeshBasicMaterial({visible:false}));
+    hit.scale.set(1.2,1.3,1.2); hit.position.y=2.8; hit.userData.id="hub"; scene.add(hit); hits.push(hit);
+    ents.hub={d:HUB,hub:true,center:new THREE.Vector3(0,0,0),anchor:new THREE.Vector3(0,6.5,0),agents,glow:0,dim:0,tag:mkTag(HUB)};
+    return {ringMat,rings,gem,core,beamMat,pl};
+  })();
+
+  /* quiet labels for shared spaces */
+  const quiet=[{name:"Reception",color:"#152033",p:new THREE.Vector3(-17.6,2.6,0)},{name:"Lounge",color:"#152033",p:new THREE.Vector3(17.6,2.3,0)}];
+  quiet.forEach(q=>q.tag=mkTag(q,true));
+
+  /* couriers walking the corridor */
+  const walkers=[0,Math.PI].map((o,n)=>{ const rb=robot(std("#8996a8",{roughness:.6}),"working",true);
+    box(.3,.22,.22,M.cardboard,0,.92,.3,rb.g); rb.g.position.y=.1; rb.o=o; scene.add(rb.g); return rb; });
+
+  /* work routes: every department has a spoke to the hub; each handoff travels in along one and out along another */
+  const spokes={};
+  DEPTS.forEach(d=>{
+    const A=ents[d.id].center, dist=A.length();
+    const curve=new THREE.QuadraticBezierCurve3(new THREE.Vector3(A.x,1.9,A.z), new THREE.Vector3(A.x*.42,5.4+dist*.1,A.z*.42), new THREE.Vector3(0,5,0));
+    const mat=new THREE.MeshBasicMaterial({color:col(d.color),transparent:true,opacity:.3,depthWrite:false});
+    scene.add(new THREE.Mesh(new THREE.TubeGeometry(curve,48,.055,6),mat));
+    spokes[d.id]={curve,mat,op:.3};
+  });
+  const flows = FLOWS.map(([a,b],n)=>{
+    const pm=new THREE.MeshBasicMaterial({color:col(byId[a].color),transparent:true,opacity:.95});
+    const gm=new THREE.SpriteMaterial({map:glowTex,color:col(byId[a].color),transparent:true,opacity:.8,depthWrite:false});
+    const pulses=[0,.5].map(o=>{ const m=ball(.19,pm,0,0,0,scene,false); const sp=new THREE.Sprite(gm); sp.scale.setScalar(1.5); m.add(sp); return {m,o:o+n*.117}; });
+    return {a,b,pm,pulses,op:.9,speed:.1+(n%3)*.012};
+  });
+
+  /* ----- camera rig ----- */
+  const cur={x:0,z:0,span:20,az:Math.PI/4,el:.62}, goal={x:0,z:0,span:20,az:Math.PI/4,el:.62};
+  let aspect=1, vw=1, vh=1, narrow=false;
+  const overviewSpan=()=>Math.max(18.6, 31.5/aspect);
+  const roomSpan=()=>Math.max(8.6, 9.4/aspect);
+  function aim(id){
+    if(id){ const c=ents[id].center; goal.x=c.x; goal.z=c.z; goal.span=roomSpan()*(id==="hub"?.92:1); }
+    else { goal.x=1.5; goal.z=1.5; goal.span=overviewSpan(); }
+  }
+  window.onSelect = aim;
+  window.resetView = ()=>{ goal.az=Math.PI/4; goal.el=.62; aim(null); };
+  function resize(){
+    vw=innerWidth; vh=innerHeight; aspect=vw/vh; narrow=vw<=640;
+    renderer.setSize(vw,vh,false); aim(selected);
+  }
+  addEventListener("resize",resize); resize();
+  Object.assign(cur,goal);
+
+  /* ----- pointer: hover, click, drag-rotate, zoom ----- */
+  const ray=new THREE.Raycaster(), ndc=new THREE.Vector2(), ptrs=new Map();
+  let downAt=null, dragged=false, pinch=0, mouse={x:0,y:0,inside:false};
+  function pick(e){
+    ndc.set(e.clientX/vw*2-1, -(e.clientY/vh)*2+1); ray.setFromCamera(ndc,camera);
+    const h=ray.intersectObjects(hits)[0]; return h?h.object.userData.id:null;
+  }
+  canvas.addEventListener("pointerdown",e=>{
+    ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY}); canvas.setPointerCapture(e.pointerId);
+    downAt={x:e.clientX,y:e.clientY}; dragged=false;
+    if(ptrs.size===2){ const p=[...ptrs.values()]; pinch=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y); dragged=true; }
+  });
+  canvas.addEventListener("pointermove",e=>{
+    mouse.x=e.clientX; mouse.y=e.clientY; mouse.inside=true;
+    const p=ptrs.get(e.pointerId);
+    if(p){
+      const dx=e.clientX-p.x, dy=e.clientY-p.y; p.x=e.clientX; p.y=e.clientY;
+      if(ptrs.size===2){
+        const q=[...ptrs.values()], dist=Math.hypot(q[0].x-q[1].x,q[0].y-q[1].y);
+        if(pinch) goal.span=clampSpan(goal.span*pinch/dist); pinch=dist; return;
+      }
+      if(!dragged && Math.hypot(e.clientX-downAt.x,e.clientY-downAt.y)>5){ dragged=true; stopTour(); canvas.classList.add("dragging"); hovered=null; }
+      if(dragged){ goal.az-=dx*.006; goal.el=Math.min(1.15,Math.max(.36,goal.el+dy*.004)); }
+    }else if(e.pointerType==="mouse"){ hovered=pick(e); canvas.classList.toggle("pointing",!!hovered); }
+  });
+  const up=e=>{
+    const had=ptrs.delete(e.pointerId); canvas.classList.remove("dragging");
+    if(had && !dragged && e.type==="pointerup"){ const id=pick(e); select(id===selected?null:id); }
+    if(ptrs.size<2) pinch=0;
+  };
+  canvas.addEventListener("pointerup",up); canvas.addEventListener("pointercancel",up);
+  canvas.addEventListener("pointerleave",()=>{ mouse.inside=false; if(!ptrs.size) hovered=null; });
+  const clampSpan=s=>Math.min(overviewSpan()*1.5,Math.max(5,s));
+  canvas.addEventListener("wheel",e=>{ e.preventDefault(); stopTour(); goal.span=clampSpan(goal.span*Math.exp(e.deltaY*.0012)); },{passive:false});
+
+  /* ----- frame loop ----- */
+  const v=new THREE.Vector3(), clock=new THREE.Clock();
+  const place=(tag,p)=>{ v.copy(p).project(camera); tag.style.transform="translate(-50%,-50%) translate("+((v.x*.5+.5)*vw).toFixed(1)+"px,"+((-v.y*.5+.5)*vh).toFixed(1)+"px)"; };
+  const related=(id,act)=> id===act || act==="hub" || FLOWS.some(f=>(f[0]===act&&f[1]===id)||(f[1]===act&&f[0]===id));
+  let shownTip=null;
+  function frame(){
+    const dt=Math.min(clock.getDelta(),.05), t=clock.elapsedTime, k=reduced?1:1-Math.exp(-dt*3.6), kf=reduced?1:1-Math.exp(-dt*9);
+    for(const key in cur) cur[key]+=(goal[key]-cur[key])*k;
+    let tx=cur.x, tz=cur.z;
+    const zoomIn = Math.max(0,Math.min(1,(overviewSpan()-cur.span)/(overviewSpan()-roomSpan()||1)));
+    if(selected){
+      if(narrow){ const s=cur.span*.5/Math.sin(cur.el)*zoomIn; tx+=Math.sin(cur.az)*s; tz+=Math.cos(cur.az)*s; }
+      else { const s=cur.span*aspect*.2*zoomIn; tx+=Math.cos(cur.az)*s; tz-=Math.sin(cur.az)*s; }
+    }
+    const R=130, ce=Math.cos(cur.el), sa=Math.sin(cur.az), ca=Math.cos(cur.az);
+    camera.position.set(tx+sa*ce*R, Math.sin(cur.el)*R, tz+ca*ce*R);
+    camera.lookAt(tx,0,tz);
+    camera.left=-cur.span*aspect; camera.right=cur.span*aspect; camera.top=cur.span; camera.bottom=-cur.span;
+    camera.updateProjectionMatrix();
+
+    // dollhouse: exterior walls between the camera and the office fade away
+    shells.forEach(s=>{ const want=(s.nx*sa+s.nz*ca)>.06?0:1; s.op+=(want-s.op)*kf;
+      s.sm.opacity=s.op; s.fm.opacity=s.op; s.gm.opacity=.26*s.op; s.g.visible=s.op>.02; });
+
+    const active = hovered||selected;
+    for(const id in ents){
+      const r=ents[id], on=(id===hovered||id===selected);
+      r.glow+=((on?1:0)-r.glow)*kf; r.dim+=((active&&!on?1:0)-r.dim)*kf;
+      if(r.floorMat){
+        r.floorMat.color.copy(r.floorBase).lerp(r.floorHot,r.glow).lerp(grey,r.dim*.5);
+        r.wallMat.color.copy(r.wallBase).lerp(r.wallHot,r.glow).lerp(grey,r.dim*.3);
+        r.ringMat.opacity=r.glow*.95; r.accMat.color.copy(r.accBase).lerp(grey,r.dim*.55);
+      }
+      if(!reduced) r.agents.forEach(a=>{
+        const busy=a.s!=="idle";
+        a.hg.rotation.y=Math.sin(t*(busy?.9:.45)+a.ph)*(busy?.38:.7);
+        a.hg.position.y=1.34+Math.sin(t*(busy?2.6:1.2)+a.ph)*.012*(1+r.glow);
+        a.g.rotation.x=busy?Math.sin(t*1.3+a.ph)*.035:0;
+        a.sm.opacity = busy ? .55+.45*Math.sin(t*(a.s==="waiting"?5:3)+a.ph) : .8;
+        a.dot.scale.setScalar(busy?1+.22*Math.sin(t*3+a.ph):1);
+      });
+      place(r.tag,r.anchor);
+      r.tag.classList.toggle("on",on); r.tag.classList.toggle("dim",!!active&&!on);
+    }
+    quiet.forEach(q=>{ place(q.tag,q.p); q.tag.classList.toggle("dim",!!active); });
+
+    // hub
+    const hg=ents.hub.glow;
+    hub.ringMat.opacity=.55+.45*hg+(reduced?0:.12*Math.sin(t*2));
+    if(!reduced){
+      hub.rings.forEach((m,n)=>{ m.rotation.x=Math.PI/2+Math.sin(t*.7+n*2)*.35; m.rotation.y=t*(.5+n*.25)*(n%2?-1:1); });
+      hub.gem.rotation.y=t*.6; hub.gem.rotation.x=t*.35; hub.gem.position.y=hub.core.position.y=4.15+Math.sin(t*1.4)*.1;
+      hub.core.scale.setScalar(1+.12*Math.sin(t*3));
+      walkers.forEach(w=>{ const th=t*.2+w.o; w.g.position.set(12.4*Math.cos(th),.1+Math.abs(Math.sin(t*5+w.o))*.03,3.4*Math.sin(th));
+        w.g.rotation.y=Math.atan2(-12.4*Math.sin(th),3.4*Math.cos(th)); w.hg.rotation.y=Math.sin(t+w.o)*.3; });
+      extras.forEach(a=>{ a.hg.rotation.y=Math.sin(t*.6)*.6; });
+    }else walkers.forEach((w,n)=>w.g.position.set(n?-8:8,.1,n?-3:3));
+    hub.pl.intensity=.9+hg*.8;
+
+    // routes
+    for(const id in spokes){ const s=spokes[id];
+      s.op+=((active?(related(id,active)?.95:.06):.5)-s.op)*kf; s.mat.opacity=s.op; }
+    flows.forEach(f=>{
+      const rel=active&&(active==="hub"||f.a===active||f.b===active);
+      f.op+=((active?(rel?1:.06):.9)-f.op)*kf; f.pm.opacity=f.op; f.pulses[0].m.children[0].material.opacity=f.op*.8;
+      f.pulses.forEach(p=>{ const u=reduced?(.2+p.o)%1:(t*f.speed*(rel?1.5:1)+p.o)%1;
+        if(u<.5) spokes[f.a].curve.getPoint(u*2,p.m.position); else spokes[f.b].curve.getPoint(1-(u-.5)*2,p.m.position);
+        p.m.scale.setScalar(rel?1.35:1); });
+    });
+
+    // hover card
+    const tipId = (hovered && hovered!==selected && mouse.inside && !ptrs.size) ? hovered : null;
+    if(tipId!==shownTip){
+      shownTip=tipId;
+      if(tipId){ tip.style.setProperty("--c",byId[tipId].color); tip.innerHTML=tipHTML(byId[tipId]); tip.classList.add("show"); }
+      else tip.classList.remove("show");
+    }
+    if(tipId){
+      const w=tip.offsetWidth, h=tip.offsetHeight;
+      let x=mouse.x+20, y=mouse.y+18;
+      if(x+w>vw-12) x=mouse.x-w-20; if(y+h>vh-12) y=Math.max(12,vh-h-12);
+      tip.style.left=x+"px"; tip.style.top=y+"px";
+    }
+    if(tour.on) $("tourBar").style.width=Math.min(100,(performance.now()-tour.t0)/tour.dur*100)+"%";
+
+    renderer.render(scene,camera);
+    requestAnimationFrame(frame);
+  }
+  frame();
+})();
+</script>
+</body>
+</html>
