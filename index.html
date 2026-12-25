@@ -111,10 +111,22 @@ h1,.brand{text-shadow:0 0 12px #f4f6f9,0 0 4px #f4f6f9}
 .agent .tools span{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--bg);color:var(--muted)}
 .hand{display:flex;align-items:center;gap:9px;width:100%;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 11px;font-size:13px;line-height:1.35}
 .hand:hover{background:var(--bg)}
+.hands{display:grid;gap:10px;align-content:start}
 .hand i{flex:none;width:9px;height:9px;border-radius:50%;background:var(--c)}
 .hand em{font-style:normal;color:var(--muted)}
 @media (max-width:640px){
-  #panel{left:8px;right:8px;top:auto;bottom:8px;width:auto;height:56%;transform:translateY(calc(100% + 20px))}
+  #panel{left:8px;right:8px;top:auto;bottom:8px;width:auto;max-height:47%;transform:translateY(calc(100% + 20px))}
+  .p-head{padding:13px 16px 11px}
+  .p-head h2{font-size:19px;margin-bottom:3px}
+  .p-head p{font-size:12.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .p-body{display:flex;gap:10px;padding:12px 16px 14px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;align-items:stretch;scrollbar-width:none}
+  .p-body::-webkit-scrollbar{display:none}
+  .p-body>h4{display:none}
+  .p-body>.agent,.p-body>.hands{flex:0 0 80%;min-width:0;scroll-snap-align:start;overflow-y:auto}
+  .p-body>.hands{border:1px solid var(--line);border-radius:12px;padding:11px 13px}
+  .p-body>.hands h4:first-child{margin-top:0}
+  .tag{font-size:11px;padding:3px 8px 3px 6px;gap:5px}
+  .tag small{display:none}
 }
 </style>
 <aside id="panel" aria-live="polite" aria-label="Department details">
@@ -135,7 +147,7 @@ h1,.brand{text-shadow:0 0 12px #f4f6f9,0 0 4px #f4f6f9}
 </style>
 <nav id="rail" aria-label="Departments">
   <div id="chips"></div>
-  <small>Illustrative agent roster. Drag to rotate, scroll or pinch to zoom.</small>
+  <small id="hint">Illustrative agent roster. Drag to rotate, scroll or pinch to zoom.</small>
 </nav>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -254,10 +266,12 @@ function panelFill(d){
     '<div class="agent"><div class="top"><b>'+a.n+'</b><span class="pill"><span class="dot '+a.s+'"></span>'+STATUS[a.s]+'</span></div>'+
     '<p>'+a.d+'</p><p class="now">Right now: '+a.now+'</p><div class="tools">'+a.t.map(t=>'<span>'+t+'</span>').join("")+'</div></div>').join("");
   const hand = (f,other,verb)=>'<button class="hand" type="button" data-go="'+other+'" style="--c:'+byId[other].color+'"><i></i><span>'+f[2]+' <em>'+verb+' '+byId[other].name+'</em></span></button>';
+  h += '<div class="hands">';
   if(d.hub) h += '<h4>Routing right now</h4>'+FLOWS.map(f=>'<button class="hand" type="button" data-go="'+f[1]+'" style="--c:'+byId[f[0]].color+'"><i></i><span>'+f[2]+' <em>'+byId[f[0]].name+' to '+byId[f[1]].name+'</em></span></button>').join("");
   if(out.length) h += '<h4>Hands work to</h4>'+out.map(f=>hand(f,f[1],"to")).join("");
   if(inn.length) h += '<h4>Receives work from</h4>'+inn.map(f=>hand(f,f[0],"from")).join("");
-  $("pBody").innerHTML = h; $("pBody").scrollTop = 0;
+  h += '</div>';
+  $("pBody").innerHTML = h; $("pBody").scrollTop = 0; $("pBody").scrollLeft = 0;
   $("closeBtn").onclick = ()=>select(null);
 }
 $("pBody").addEventListener("click",e=>{const b=e.target.closest("[data-go]"); if(b) select(b.dataset.go)});
@@ -282,6 +296,7 @@ function stopTour(){ if(!tour.on) return; tour.on=false; clearTimeout(tour.timer
 $("tourBtn").onclick = ()=>{ if(tour.on){stopTour();} else startTour(); };
 $("homeBtn").onclick = ()=>{ select(null); if(window.resetView) window.resetView(); };
 addEventListener("keydown",e=>{ if(e.key==="Escape") select(null); });
+if(matchMedia("(hover: none)").matches) $("hint").textContent="Illustrative roster. Tap a room to meet its agents. Drag to rotate, pinch to zoom.";
 
 /* ---------- 3D scene ---------- */
 (function(){
@@ -553,17 +568,19 @@ addEventListener("keydown",e=>{ if(e.key==="Escape") select(null); });
 
   /* ----- camera rig ----- */
   const cur={x:0,z:0,span:20,az:Math.PI/4,el:.62}, goal={x:0,z:0,span:20,az:Math.PI/4,el:.62};
-  let aspect=1, vw=1, vh=1, narrow=false;
-  const overviewSpan=()=>Math.max(18.6, 31.5/aspect);
-  const roomSpan=()=>Math.max(8.6, 9.4/aspect);
+  let aspect=1, vw=1, vh=1, narrow=null;
+  const overviewSpan=()=>narrow?Math.max(21, 14.8/aspect):Math.max(18.6, 31.5/aspect);
+  const roomSpan=()=>narrow?Math.max(8.6, 8.2/aspect):Math.max(8.6, 9.4/aspect);
+  const defAz=()=>narrow?1.42:Math.PI/4, defEl=()=>narrow?.92:.62;
   function aim(id){
     if(id){ const c=ents[id].center; goal.x=c.x; goal.z=c.z; goal.span=roomSpan()*(id==="hub"?.92:1); }
-    else { goal.x=1.5; goal.z=1.5; goal.span=overviewSpan(); }
+    else { goal.x=narrow?-1.2:1.5; goal.z=narrow?0:1.5; goal.span=overviewSpan(); }
   }
   window.onSelect = aim;
-  window.resetView = ()=>{ goal.az=Math.PI/4; goal.el=.62; aim(null); };
+  window.resetView = ()=>{ goal.az=defAz(); goal.el=defEl(); aim(null); };
   function resize(){
-    vw=innerWidth; vh=innerHeight; aspect=vw/vh; narrow=vw<=640;
+    const was=narrow; vw=innerWidth; vh=innerHeight; aspect=vw/vh; narrow=vw<=640;
+    if(was!==narrow){ goal.az=defAz(); goal.el=defEl(); }
     renderer.setSize(vw,vh,false); aim(selected);
   }
   addEventListener("resize",resize); resize();
@@ -615,7 +632,7 @@ addEventListener("keydown",e=>{ if(e.key==="Escape") select(null); });
     let tx=cur.x, tz=cur.z;
     const zoomIn = Math.max(0,Math.min(1,(overviewSpan()-cur.span)/(overviewSpan()-roomSpan()||1)));
     if(selected){
-      if(narrow){ const s=cur.span*.5/Math.sin(cur.el)*zoomIn; tx+=Math.sin(cur.az)*s; tz+=Math.cos(cur.az)*s; }
+      if(narrow){ const s=cur.span*.4/Math.sin(cur.el)*zoomIn; tx+=Math.sin(cur.az)*s; tz+=Math.cos(cur.az)*s; }
       else { const s=cur.span*aspect*.2*zoomIn; tx+=Math.cos(cur.az)*s; tz-=Math.sin(cur.az)*s; }
     }
     const R=130, ce=Math.cos(cur.el), sa=Math.sin(cur.az), ca=Math.cos(cur.az);
